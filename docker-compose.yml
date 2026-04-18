@@ -1,0 +1,109 @@
+# ============================================
+# Flink CDC 本地开发环境 Docker Compose
+# 包含: MySQL 5.7, PostgreSQL 15, Flink 1.20.3
+# ============================================
+
+version: '3.8'
+
+services:
+  # MySQL 5.7 源数据库
+  mysql-source:
+    image: mysql:5.7
+    container_name: mysql-source
+    environment:
+      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_DATABASE: source_db
+      MYSQL_USER: flink_user
+      MYSQL_PASSWORD: flink_password
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/my.cnf:/etc/mysql/conf.d/my.cnf
+    command: >
+      --server-id=1
+      --log-bin=mysql-bin
+      --binlog-format=ROW
+      --binlog-row-image=FULL
+      --expire-logs-days=7
+    networks:
+      - flink-cdc-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # PostgreSQL 15 目标数据库
+  postgres-target:
+    image: postgres:15
+    container_name: postgres-target
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres123
+      POSTGRES_DB: target_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - flink-cdc-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Flink JobManager
+  jobmanager:
+    image: flink:1.20.3-scala_2.12
+    container_name: flink-jobmanager
+    ports:
+      - "8081:8081"
+    command: jobmanager
+    environment:
+      - JOB_MANAGER_RPC_ADDRESS=jobmanager
+      - FLINK_PROPERTIES=
+          jobmanager.memory.process.size: 2048m
+          state.backend: rocksdb
+          state.checkpoints.dir: file:///tmp/flink-checkpoints
+    volumes:
+      - flink_checkpoints:/tmp/flink-checkpoints
+      - ./lib:/opt/flink/lib-ext
+      - ./sql:/opt/flink/sql
+    networks:
+      - flink-cdc-network
+    depends_on:
+      - mysql-source
+      - postgres-target
+
+  # Flink TaskManager
+  taskmanager:
+    image: flink:1.20.3-scala_2.12
+    container_name: flink-taskmanager
+    command: taskmanager
+    environment:
+      - JOB_MANAGER_RPC_ADDRESS=jobmanager
+      - FLINK_PROPERTIES=
+          taskmanager.memory.process.size: 4096m
+          taskmanager.numberOfTaskSlots: 4
+    volumes:
+      - flink_checkpoints:/tmp/flink-checkpoints
+      - ./lib:/opt/flink/lib-ext
+    networks:
+      - flink-cdc-network
+    depends_on:
+      - jobmanager
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+
+volumes:
+  mysql_data:
+  postgres_data:
+  flink_checkpoints:
+
+networks:
+  flink-cdc-network:
+    driver: bridge

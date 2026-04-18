@@ -1,0 +1,92 @@
+# ============================================
+# Flink SQL Client 配置文件
+# 用于Flink 1.20.3 CDC同步任务
+# ============================================
+
+# 执行配置
+execution:
+  # 执行模式: streaming 或 batch
+  mode: streaming
+  
+  # 并行度配置
+  parallelism:
+    default: 2
+    
+  # 时间特性
+  time-characteristic: event-time
+  
+  # 状态后端配置
+  state:
+    backend: rocksdb
+    checkpoints:
+      dir: hdfs://namenode:8020/flink/checkpoints
+      interval: 60000
+      mode: exactly-once
+      timeout: 600000
+      min-pause: 30000
+      max-concurrent: 1
+    
+    # 保存点配置
+    savepoints:
+      dir: hdfs://namenode:8020/flink/savepoints
+
+# 部署配置
+deployment:
+  # 部署模式: cluster 或 local
+  type: cluster
+  
+  # 集群配置
+  cluster-id: flink-cdc-cluster
+  
+  # 任务管理器配置
+  taskmanagers:
+    number: 2
+    slots: 4
+
+# 表配置
+tables:
+  # 默认Catalog
+  - name: default_catalog
+    type: generic_in_memory
+    
+# 函数配置
+functions:
+  # 自定义函数注册
+  - name: my_udf
+    class: com.example.MyUDF
+
+# 配置项
+configuration:
+  # 表配置
+  table.exec.source.idle-timeout: 60s
+  table.exec.mini-batch.enabled: true
+  table.exec.mini-batch.allow-latency: 5s
+  table.exec.mini-batch.size: 1000
+  
+  # 状态TTL配置 (重要: CDC同步需要合理设置状态过期时间)
+  table.exec.state.ttl: 7200000
+  
+  # 资源配置
+  taskmanager.memory.process.size: 4096m
+  taskmanager.memory.flink.size: 3072m
+  taskmanager.numberOfTaskSlots: 4
+  
+  # 网络配置
+  taskmanager.memory.network.fraction: 0.15
+  taskmanager.memory.network.min: 128mb
+  taskmanager.memory.network.max: 512mb
+  
+  # JVM配置
+  env.java.opts.taskmanager: "-XX:+UseG1GC -XX:MaxGCPauseMillis=100"
+
+# Catalog配置
+catalogs:
+  # 内存Catalog (默认)
+  - name: default_catalog
+    type: generic_in_memory
+    
+  # 可选: Hive Catalog (如果需要)
+  # - name: hive_catalog
+  #   type: hive
+  #   hive-conf-dir: /etc/hive/conf
+  #   default-database: default
